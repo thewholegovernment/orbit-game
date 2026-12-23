@@ -248,40 +248,67 @@ function heroFrame() {
     const b = a + i * 0.019;
     path.push({ x: Math.cos(b) * m, y: Math.sin(b) * minor });
   }
-  streak(path, Math.max(3.4, m * 0.022), gold);
+  const radius = Math.max(4, m * 0.025);
+  lightTrail(path, radius, gold);
   const p = path.at(-1);
-  bead(p.x, p.y, Math.max(4, m * 0.025), gold);
+  playerStar(p.x, p.y, radius, gold);
   particle = {
     x: x + p.x * Math.cos(tilt) - p.y * Math.sin(tilt),
     y: y + p.x * Math.sin(tilt) + p.y * Math.cos(tilt),
   };
   ctx.restore();
 }
-function streak(path, w, col) {
-  if (path.length < 2) return;
+// Space the light marks by distance so they stay separate through tight turns.
+function lightTrail(path, r, col, speed = 0) {
+  const spacing = 2.9 * r;
+  let next = 4.8 * r,
+    distance = 0;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.globalCompositeOperation = 'lighter';
-  for (let pass = 0; pass < 3; pass++) {
-    ctx.strokeStyle = pass === 2 ? white : col;
-    for (let i = 1; i < path.length; i++) {
-      const f = i / path.length;
-      ctx.lineWidth = w * (0.04 + f * f) * [3, 1, 0.39][pass];
-      ctx.globalAlpha = f ** [2, 1.3, 4][pass] * [0.105, 0.86, 1][pass];
+  ctx.strokeStyle = col;
+  for (let i = path.length - 1; i > 0; i--) {
+    const a = path[i],
+      b = path[i - 1];
+    const dx = b.x - a.x,
+      dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    while (next < distance + length) {
+      const t = (next - distance) / length;
+      const x = a.x + dx * t,
+        y = a.y + dy * t;
+      const half = (0.67 + speed * 0.25) * r / length;
+      const alpha = ((i - t) / path.length) ** 1.2;
       ctx.beginPath();
-      ctx.moveTo(path[i - 1].x, path[i - 1].y);
-      ctx.lineTo(path[i].x, path[i].y);
+      ctx.moveTo(x - dx * half, y - dy * half);
+      ctx.lineTo(x + dx * half, y + dy * half);
+      ctx.globalAlpha = alpha * 0.15;
+      ctx.lineWidth = r * 1.45;
       ctx.stroke();
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = r * 0.5;
+      ctx.stroke();
+      next += spacing;
     }
+    distance += length;
   }
   ctx.restore();
 }
-function bead(x, y, r, col) {
+function playerStar(x, y, r, col) {
   ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(r, r);
   ctx.globalCompositeOperation = 'lighter';
-  glow(ctx, x, y, 7 * r, col, 0.36);
-  glow(ctx, x, y, 3.3 * r, col, 0.92);
-  dot(ctx, x, y, r, '#ffffff');
+  glow(ctx, 0, 0, 6, col, 0.3);
+  glow(ctx, 0, 0, 2.6, col, 0.6);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(0, -3.25);
+  for (let i = 0; i < 4; i++) {
+    ctx.bezierCurveTo(0.5, -0.7, 0.7, -0.5, 3.25, 0);
+    ctx.rotate(Math.PI / 2);
+  }
+  ctx.fill();
   ctx.restore();
 }
 const audio = {
@@ -593,15 +620,20 @@ function world() {
     ctx.restore();
   }
   const speed = clamp((s - C.speed) / 190, 0, 1);
-  const path = trail.slice(-Math.floor(70 + speed * 18)).map((v) => ({ x: X(v.x), y: Y(v.y) }));
-  if (!k) streak(path, 4 + speed * 2, speed > 0.54 ? gold : ice);
+  const radius = Math.max(3.6, 4.5 * z);
+  const light = speed > 0.54 ? gold : ice;
+  if (!k) {
+    const path = trail.slice(-Math.floor(70 + speed * 18)).map((v) => ({ x: X(v.x), y: Y(v.y) }));
+    path.push({ x: px, y: py });
+    lightTrail(path, radius, light, speed);
+  }
   if (run.lock) {
-    for (let i = 1; i <= 12; i++) {
+    for (let i = 2; i <= 12; i++) {
       const d = 9 * i * z;
       dot(ctx, px + (d * p.vx) / s, py - (d * p.vy) / s, 1.38 - i * 0.045, white, 0.87 - i * 0.059);
     }
   }
-  bead(px, py, Math.max(3.6, 4.5 * z), white);
+  playerStar(px, py, radius, light);
   fx = fx.filter((v) => t - v.t < 0.92);
   for (const v of fx) {
     const age = t - v.t;

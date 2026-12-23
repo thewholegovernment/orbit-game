@@ -389,6 +389,10 @@ function event(type, b, n) {
       navigator.vibrate?.(17);
       fx.push({ x: b.x, y: b.y - b.r - 24, text: 'CLOSE  +' + n, t: run.t });
       break;
+    case 'warning':
+      note(330, 165, 0.45, 0.11, 'triangle');
+      navigator.vibrate?.([10, 48, 10]);
+      break;
     case 'collapse':
       note(190, 49, 0.47);
       break;
@@ -547,6 +551,44 @@ function camera(h) {
   cam.y += (y - cam.y) * smooth;
   cam.z += (1 - c.zoom * clamp((s - C.speed) / (C.maxSpeed - C.speed), 0, 1) - cam.z) * smooth * 0.45;
 }
+function drawDebris(x, y, rock, scale) {
+  const orbit = C.debris.orbit * scale;
+  const r = C.debris.radius * scale;
+  const angle = Math.atan2(y - rock.y, rock.x - x);
+  const direction = Math.sign(rock.rate);
+  const coral = '#ff6953';
+  ring(x, y, orbit, coral, 0.35, 0.9);
+  // The bright arc trails the solid fragment, showing its direction of travel.
+  for (let i = 0; i < 10; i++) {
+    const a = angle + direction * i * 0.06;
+    const b = a + direction * 0.061;
+    ring(x, y, orbit, coral, 0.8 - i * 0.078, 2, orbit, Math.min(a, b), Math.max(a, b));
+  }
+  ctx.save();
+  ctx.translate(rock.x, rock.y);
+  ctx.rotate(angle - Math.PI / 2 * direction);
+  glow(ctx, 0, 0, 3.5 * r, coral, 0.52);
+  ctx.scale(r, r);
+  ctx.beginPath();
+  ctx.moveTo(1.18, 0);
+  ctx.lineTo(0.17, -1);
+  ctx.lineTo(-0.91, -0.52);
+  ctx.lineTo(-0.73, 0.72);
+  ctx.lineTo(0.28, 0.95);
+  ctx.closePath();
+  ctx.fillStyle = '#ff493c';
+  ctx.fill();
+  ctx.strokeStyle = '#ffcc99';
+  ctx.lineWidth = 0.17;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-0.91, -0.52);
+  ctx.lineTo(0.33, 0.12);
+  ctx.lineTo(-0.73, 0.72);
+  ctx.fillStyle = '#94243c';
+  ctx.fill();
+  ctx.restore();
+}
 function world() {
   const p = run.p,
     t = run.t,
@@ -579,8 +621,17 @@ function world() {
         ring(x, y, R, col, 0.21);
         const A = Math.atan2(py - y, px - x);
         ring(x, y, R, col, 0.92, 1.7, R, A - 0.14, A + 0.14);
-        if (run.lock) ring(x, y, Math.hypot(px - x, py - y), col, 0.33, 0.85);
-        else {
+        if (run.lock) {
+          const orbit = Math.hypot(px - x, py - y);
+          ring(x, y, orbit, col, 0.33, 0.85);
+          if (run.lock.decay > 0) {
+            const urgent = run.lock.warning;
+            const pulse = (run.lock.decay * (urgent ? 2.2 : 1.1)) % 1;
+            const tint = urgent ? '#ff5944' : '#ffab57';
+            ring(x, y, orbit, tint, urgent ? 0.94 : 0.6, urgent ? 1.8 : 1.15);
+            ring(x, y, orbit - (orbit - r) * pulse, tint, 0.7 * (1 - pulse), 1.2);
+          }
+        } else {
           ctx.setLineDash([2, 5]);
           ring(x, y, r * 1.65, col, 0.93, 1.4);
           ctx.setLineDash([]);
@@ -592,6 +643,9 @@ function world() {
     ctx.drawImage(eclipse(col, 320), x - r * 4, y - r * 4, 8 * r, 8 * r);
     if (t - a.flash < 0.54)
       ring(x, y, r + ((R - r) * (t - a.flash)) / 0.54, col, 1 - (t - a.flash) / 0.54, 1.4);
+    if (a.debris) {
+      drawDebris(x, y, { x: X(a.debris.x), y: Y(a.debris.y), rate: a.debris.rate }, z);
+    }
     if (a.type === 'unstable') {
       const f = a.fuse ? (a.fuse - t) / 2.9 : 1;
       ring(x, y, r * 1.6, col, 0.94, 2, r * 1.6, -Math.PI / 2, tau * f - Math.PI / 2);
@@ -646,17 +700,6 @@ function world() {
       ctx.fillText(v.text, X(v.x), Y(v.y) - age * 24);
       ctx.restore();
     } else dot(ctx, X(v.x + age * v.vx), Y(v.y + age * v.vy), 1.5, v.color, Math.max(0, 1 - age * 2));
-  }
-  const boundary = Y(run.wall);
-  if (boundary < H + 90) {
-    const g = ctx.createLinearGradient(0, boundary - 78, 0, boundary + 12);
-    g.addColorStop(0, '#ff483500');
-    g.addColorStop(0.84, '#e54c3733');
-    g.addColorStop(0.86, '#ff907576');
-    g.addColorStop(0.88, '#010104');
-    g.addColorStop(1, '#000001');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, boundary - 78, W, H - boundary + 90);
   }
   if (run.empty > 0.48) {
     ctx.fillStyle = gold;

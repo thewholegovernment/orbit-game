@@ -15,8 +15,8 @@ const C = {
   startAngle: -1.03,
   row: 211,
   driftLimit: 1.7,
-  darkness: 33,
-  darknessGap: 340,
+  decay: { openingGrace: 3, grace: 2.2, blend: 0.65, pull: 7, acceleration: 2.5, boost: 6, warn: 1.4 },
+  debris: { firstRow: 5, radius: 7, orbit: 72, speed: 0.8, maxSpeed: 1.35 },
   camera: { follow: 4, lead: 0.32, zoom: 0.24, width: 410, height: 725 },
   unlock: {
     small: 650,
@@ -40,7 +40,6 @@ class Run {
     this.t = 0;
     this.peak = 0;
     this.bonus = 0;
-    this.wall = -C.darknessGap;
     this.last = 0;
     this.lastTime = 0;
     this.streak = 0;
@@ -106,13 +105,29 @@ class Run {
         else if (y > u.moving && n % 4 === 0) type = 'moving';
         const b = this.add(x, y, r, type, g);
         if (type === 'moving') b.amplitude = 31;
-        if (n > 1 && (rand() < 0.54 || type === 'unstable' || y > u.tight)) {
+        // Introduce debris on a side route, then on the main route with a clear alternative.
+        const interval = y < u.binary ? 4 : 2;
+        const debrisRow =
+          type === 'normal' && n >= C.debris.firstRow && (n - C.debris.firstRow) % interval === 0;
+        if (n > 1 && (rand() < 0.54 || debrisRow || type === 'unstable' || y > u.tight)) {
           const offset = y > u.tight ? 124 + rand() * 34 : 171 + rand() * 29;
-          this.add(x - side * offset, y + rand() * 40 - 20, y < u.small ? 23 : 16, 'normal', 1.1);
+          const other = this.add(x - side * offset, y + rand() * 40 - 20, y < u.small ? 23 : 16, 'normal', 1.1);
+          if (debrisRow) {
+            const host = n === C.debris.firstRow ? other : b;
+            const rate = Math.min(C.debris.maxSpeed, C.debris.speed + y / 12000);
+            host.debris = { phase: (x + y) % tau, rate: n % 3 === 0 ? -rate : rate };
+            this.moveDebris(host);
+          }
         }
         if (y > u.repel && n % 5 === 2) this.add(x + side * 112, y + 72, 17, 'repel');
       }
     }
+  }
+  moveDebris(b) {
+    const rock = b.debris;
+    const angle = rock.phase + this.t * rock.rate;
+    rock.x = b.x + C.debris.orbit * Math.cos(angle);
+    rock.y = b.y + C.debris.orbit * Math.sin(angle);
   }
   // Add an outside lane if a rising trajectory would leave the generated corridor.
   extend() {
@@ -205,11 +220,8 @@ class Run {
     const h = C.dt,
       p = this.p;
     this.t += h;
-    this.wall = Math.max(
-      this.wall + h * (C.darkness + Math.min(70, this.peak * 0.009)),
-      this.peak - C.darknessGap,
-    );
     for (const b of this.bodies) {
+      if (b.debris) this.moveDebris(b);
       if (b.type === 'moving') b.x = b.x0 + Math.sin(this.t * 0.78) * b.amplitude;
       if (b.type === 'binary') {
         b.x = b.x0 + Math.cos(this.t * 0.49 + b.phase) * b.amplitude;
@@ -243,10 +255,13 @@ class Run {
         x = (p.x - b.x) / d,
         y = (p.y - b.y) / d;
       l.age += h;
+      const decay = C.decay;
+      l.decay = Math.max(0, l.age - (b === this.anchor ? decay.openingGrace : decay.grace));
+      const blend = Math.min(1, l.decay / decay.blend);
       const speed = length2(p.vx, p.vy);
       const close = clamp(1 - (d - b.r) / 55, 0, 1);
       const boost = C.acceleration * (0.55 + close * 2.8) * b.strength * Math.max(0, 1 - l.age / 2);
-      const s = Math.min(C.maxSpeed, speed + h * boost);
+      const s = Math.min(C.maxSpeed, speed + h * (boost + blend * decay.boost * (1 + close)));
       // Steer by changing heading only. Spring toward the target radius,
       // limiting turn rate so a head-on dive still carries through.
       const radius = Math.max(l.r, Math.min(s / C.maxTurn, b.range * 0.74));
@@ -256,7 +271,20 @@ class Run {
       const angle = Math.atan2(p.vy, p.vx);
       const diff = Math.atan2(Math.sin(goal - angle), Math.cos(goal - angle));
       const max = h * clamp(6.6 * b.strength + speed / 66, 7, 13);
-      const next = angle + clamp(diff * C.gravity * h * b.strength, -max, max);
+      let next = angle + clamp(diff * C.gravity * h * b.strength, -max, max);
+      if (blend > 0) {
+        // Ease toward an inward spiral at the current speed. Include the centre's
+        // motion and compensate for the outward drift of a straight simulation step.
+        const pull = decay.pull + decay.acceleration * l.decay;
+        const inward = (l.distance - d) / h - pull;
+        const vr = clamp(inward - (h * (s * s - inward * inward)) / (2 * d), -s, s);
+        const spiral = Math.atan2(y, x) + l.dir * Math.acos(vr / s);
+        next += blend * Math.atan2(Math.sin(spiral - next), Math.cos(spiral - next));
+        if (!l.warning && d - b.r - 4 < pull * decay.warn) {
+          l.warning = true;
+          this.event('warning', b);
+        }
+      }
       p.vx = s * Math.cos(next);
       p.vy = s * Math.sin(next);
     }
@@ -268,7 +296,9 @@ class Run {
       if (b.gone) continue;
       const d = dist(b, p),
         gap = d - b.r - 4;
-      if (gap <= 0) return this.die('Core impact');
+      if (gap <= 0) return this.die(this.lock?.b === b && this.lock.decay ? 'Orbit decayed' : 'Core impact');
+      if (b.debris && dist(p, b.debris) <= C.debris.radius + 4) return this.die('Debris impact');
+      if (this.lock?.b === b) this.lock.distance = d;
       if (d <= b.range + 35 && b.type !== 'repel') near = true;
       // Award a near miss only on the way out, after clearing the core.
       if (gap < C.close && !b.close && b.y0 >= this.last && b !== this.anchor) b.skimming = true;
@@ -278,7 +308,6 @@ class Run {
         this.event('close', b, C.points.close);
       }
     }
-    if (p.y <= this.wall) return this.die('Overtaken by darkness');
     this.empty = near ? 0 : this.empty + h;
     if (this.empty > C.driftLimit) {
       const s = length2(p.vx, p.vy);
@@ -297,7 +326,7 @@ class Run {
     }
     if (this.t - this.lastTime > C.points.window) this.streak = 0;
     if (this.height < this.peak + 1150) {
-      this.bodies = this.bodies.filter((b) => !b.gone && b.y > this.wall - 180);
+      this.bodies = this.bodies.filter((b) => !b.gone && b.y > this.peak - 1400);
       this.generate();
     }
   }

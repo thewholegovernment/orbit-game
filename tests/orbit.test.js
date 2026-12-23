@@ -38,32 +38,87 @@ test('first transfer allows a range of hold times and early re-holds', () => {
   }
 });
 
-test('darkness follows a fast transfer within the original 68 metre limit', () => {
-  const game = new Run(seeded(1));
-  assert.equal(game.wall, -340);
-  advance(game, 0.75);
-  game.release();
-  advance(game, 0.7);
-  game.hold();
-  advance(game, 2);
-  assert.equal(game.best, 1);
-  assert.ok(game.peak > 200);
-  assert.ok(game.peak - game.wall <= 340);
-  const wall = game.wall;
-  advance(game, 1);
-  assert.equal(game.dead, undefined);
-  assert.ok(game.wall > wall);
-  advance(game, 15);
-  assert.equal(game.dead, 'Overtaken by darkness');
+test('holding builds speed, spirals inward, warns once and hits the actual rim', () => {
+  const warnings = [];
+  const game = new Run(seeded(1), (type) => {
+    if (type === 'warning') warnings.push(game.t);
+  });
+  advance(game, C.decay.openingGrace);
+  assert.ok(game.lock.distance >= C.startRadius);
+  const score = game.score;
+  advance(game, C.decay.blend);
+  let previous = game.lock.distance;
+  const speed = Math.hypot(game.p.vx, game.p.vy);
+  for (let i = 0; i < 10 / C.dt && !game.dead; i++) {
+    game.tick();
+    const distance = Math.hypot(game.p.x, game.p.y);
+    assert.ok(distance < previous);
+    previous = distance;
+  }
+  assert.equal(game.dead, 'Orbit decayed');
+  assert.ok(previous <= game.anchor.r + 4);
+  assert.ok(Math.hypot(game.p.vx, game.p.vy) > speed);
+  assert.equal(warnings.length, 1);
+  assert.ok(game.t - warnings[0] > 1);
+  assert.equal(game.score, score);
 });
 
-test('darkness catches a held orbit and distance plateaus', () => {
-  const game = new Run();
-  advance(game, 6);
-  const score = game.score;
+test('releasing a tight spiral keeps the launch velocity and cancels decay', () => {
+  const game = new Run(seeded(1));
+  advance(game, 7);
+  assert.ok(game.lock.warning);
+  const { x, y, vx, vy } = game.p;
+  game.release();
+  advance(game, 0.5);
+  assert.equal(game.dead, undefined);
+  assert.equal(game.lock, null);
+  assert.ok(Math.abs(game.p.x - x - vx * 0.5) < 1e-8);
+  assert.ok(Math.abs(game.p.y - y - vy * 0.5) < 1e-8);
+});
+
+test('even a maximum-speed orbit decays into the core', () => {
+  const game = new Run(seeded(2));
+  game.p = { x: C.startRadius, y: 0, vx: 0, vy: C.maxSpeed };
   advance(game, 15);
-  assert.equal(game.dead, 'Overtaken by darkness');
-  assert.equal(game.score, score);
+  assert.equal(game.dead, 'Orbit decayed');
+});
+
+test('each debris field has an alternate route and a rotating fragment', () => {
+  const game = new Run(seeded(2));
+  game.peak = 8000;
+  game.generate();
+  const hosts = game.bodies.filter((b) => b.debris);
+  assert.ok(hosts.length > 1);
+  assert.equal(hosts[0].row, C.debris.firstRow);
+  for (const host of hosts) {
+    assert.ok(game.bodies.some((b) => b.row === host.row && b.type === 'normal' && !b.debris));
+  }
+  const host = hosts[0];
+  const rock = host.debris;
+  const { x, y } = rock;
+  advance(game, 0.5);
+  assert.ok(Math.hypot(x - rock.x, y - rock.y) > 10);
+  assert.ok(Math.abs(Math.hypot(host.x - rock.x, host.y - rock.y) - C.debris.orbit) < 1e-8);
+});
+
+test('crossing the track is safe unless the fragment is there', () => {
+  for (const phase of [0, Math.PI]) {
+    const game = new Run(seeded(1));
+    game.release();
+    const host = game.bodies.find((b) => b.debris);
+    host.debris.phase = phase - host.debris.rate * 0.2;
+    game.p = { x: host.x + C.debris.orbit + 30, y: host.y, vx: -150, vy: 0 };
+    advance(game, 0.3);
+    assert.equal(game.dead, phase === 0 ? 'Debris impact' : undefined);
+  }
+});
+
+test('dropping below an earlier peak allows recovery', () => {
+  const game = new Run(seeded(1));
+  game.peak = 850;
+  advance(game, 1);
+  assert.equal(game.dead, undefined);
+  assert.equal(game.lock.b, game.anchor);
 });
 
 test('a collision earns no near-miss bonus, a clean skim earns it once', () => {

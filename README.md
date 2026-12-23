@@ -4,7 +4,7 @@
 
 Hold the screen, mouse button or Space to orbit. Release when the dotted line points where you want to go. Hold again to capture the next field. You can hold early and catch it as soon as you enter its range.
 
-Solid rims are lethal. Dashed circles mark capture range. Red chevrons push you away, and a shrinking red ring shows time left before collapse. The darkness rises faster as you climb, but there's no limit to how far ahead you can get. Fast transfers buy you time to line up your next launch.
+Solid rims are lethal. Dashed circles mark capture range. Red chevrons push you away, and a shrinking red ring shows time left before collapse. The darkness rises faster as you climb and stays within 68 metres of your highest point.
 
 Chain upward transfers within 3.8 seconds to multiply the transfer award up to 5×. Skim a rim, build speed or skip fields for bonuses. Your best score stays in this browser.
 

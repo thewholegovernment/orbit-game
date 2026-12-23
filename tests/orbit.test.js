@@ -38,18 +38,19 @@ test('first transfer allows a range of hold times and early re-holds', () => {
   }
 });
 
-test('a fast transfer banks a lead that darkness gradually consumes in orbit', () => {
+test('darkness follows a fast transfer within the original 68 metre limit', () => {
   const game = new Run(seeded(1));
-  const initialGap = -game.wall;
+  assert.equal(game.wall, -340);
   advance(game, 0.75);
   game.release();
   advance(game, 0.7);
   game.hold();
   advance(game, 2);
   assert.equal(game.best, 1);
-  assert.ok(game.p.y - game.wall > initialGap);
+  assert.ok(game.peak > 200);
+  assert.ok(game.peak - game.wall <= 340);
   const wall = game.wall;
-  advance(game, 8);
+  advance(game, 1);
   assert.equal(game.dead, undefined);
   assert.ok(game.wall > wall);
   advance(game, 15);

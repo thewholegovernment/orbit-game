@@ -16,7 +16,7 @@ const C = {
   row: 211,
   driftLimit: 1.7,
   darkness: 33,
-  darknessGap: 340,
+  initialDarknessGap: 340,
   camera: { follow: 4, lead: 0.32, zoom: 0.24, width: 410, height: 725 },
   unlock: {
     small: 650,
@@ -40,7 +40,7 @@ class Run {
     this.t = 0;
     this.peak = 0;
     this.bonus = 0;
-    this.wall = -C.darknessGap;
+    this.wall = -C.initialDarknessGap;
     this.last = 0;
     this.lastTime = 0;
     this.streak = 0;
@@ -205,10 +205,7 @@ class Run {
     const h = C.dt,
       p = this.p;
     this.t += h;
-    this.wall = Math.max(
-      this.wall + h * (C.darkness + Math.min(70, this.peak * 0.009)),
-      this.peak - C.darknessGap,
-    );
+    this.wall += h * (C.darkness + Math.min(70, this.peak * 0.009));
     for (const b of this.bodies) {
       if (b.type === 'moving') b.x = b.x0 + Math.sin(this.t * 0.78) * b.amplitude;
       if (b.type === 'binary') {

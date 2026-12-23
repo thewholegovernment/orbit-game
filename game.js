@@ -515,7 +515,7 @@ function camera(h) {
     s = length2(p.vx, p.vy);
   const smooth = 1 - Math.exp(-h * c.follow);
   const x = run.lock ? run.lock.b.x * 0.62 + p.x * 0.38 : p.x + p.vx * c.lead;
-  const y = Math.max(run.peak - 100, p.y) + 95 + Math.max(0, p.vy) * 0.15;
+  const y = p.y + 95 + Math.max(0, p.vy) * 0.15;
   cam.x += (x - cam.x) * smooth;
   cam.y += (y - cam.y) * smooth;
   cam.z += (1 - c.zoom * clamp((s - C.speed) / (C.maxSpeed - C.speed), 0, 1) - cam.z) * smooth * 0.45;
